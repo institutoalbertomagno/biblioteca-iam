@@ -987,6 +987,35 @@ function exportXlsx() {
   XLSX.writeFile(wb, `Biblioteca IAM ${today()}.xlsx`);
 }
 
+/* ---------- completar traduções (gestão) ---------- */
+// Preenche só o campo Tradução dos livros com ISBN e tradução vazia, a partir da PORBASE.
+// Antes de mexer, descarrega uma cópia de segurança do catálogo (JSON, no formato de importação).
+async function completarTraducoes(btn) {
+  await loadBooks();
+  const alvo = S.books.filter(b => !b.traducao && isbnState(b.isbn || '') === 'ok');
+  if (!alvo.length) { toast('Não há livros com ISBN e tradução por preencher.'); return; }
+  if (!confirm(`Procurar a tradução de ${alvo.length} ${alvo.length === 1 ? 'livro' : 'livros'} na PORBASE? Primeiro descarrega-se uma cópia de segurança do catálogo. Só o campo Tradução vazio é alterado.`)) return;
+  const copia = new Blob([JSON.stringify({ livros: S.books }, null, 1)], { type: 'application/json' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(copia); a.download = `Biblioteca IAM copia ${today()}.json`;
+  document.body.appendChild(a); a.click(); a.remove();
+  btn.disabled = true;
+  let feitos = 0, falhas = 0;
+  for (let i = 0; i < alvo.length; i++) {
+    const b = alvo[i];
+    btn.textContent = `A procurar traduções… ${i + 1}/${alvo.length}`;
+    try {
+      const r = await api('GET', 'isbn/' + isbnClean(b.isbn));
+      const t = r?.dados?.traducao;
+      if (t) { await api('PATCH', 'livros/' + b.id, { traducao: t }); feitos++; }
+    } catch { falhas++; }
+    await new Promise(res => setTimeout(res, 400)); // não sobrecarregar a PORBASE
+  }
+  await loadBooks();
+  renderWho();
+  toast(`Tradução preenchida em ${feitos} de ${alvo.length} livros${falhas ? ` (${falhas} com erro)` : ''}.`);
+}
+
 /* ---------- login ---------- */
 function showLogin() {
   $('#app').hidden = true; $('#login').hidden = false;
@@ -1002,7 +1031,9 @@ async function enterApp() {
   await loadBooks();
 }
 function renderWho() {
-  $('#who').innerHTML = `${S.nome ? `Neste aparelho: <b>${esc(S.nome)}</b>` : 'Sem nome neste aparelho'}${S.papel === 'gestao' ? ' · acesso de gestão' : ''} · <button type="button" id="btn-name">Mudar nome</button>${S.papel === 'gestao' ? ' · <button type="button" id="btn-import">Importar livros</button><input type="file" id="import-in" accept="application/json,.json" hidden>' : ''} · <button type="button" id="btn-logout">Sair</button>`;
+  $('#who').innerHTML = `${S.nome ? `Neste aparelho: <b>${esc(S.nome)}</b>` : 'Sem nome neste aparelho'}${S.papel === 'gestao' ? ' · acesso de gestão' : ''} · <button type="button" id="btn-name">Mudar nome</button>${S.papel === 'gestao' ? ' · <button type="button" id="btn-import">Importar livros</button> · <button type="button" id="btn-trad">Completar traduções</button><input type="file" id="import-in" accept="application/json,.json" hidden>' : ''} · <button type="button" id="btn-logout">Sair</button>`;
+  const bt = $('#btn-trad');
+  if (bt) bt.onclick = () => completarTraducoes(bt).catch(e => { toast(errMsg(e)); renderWho(); });
   const bi = $('#btn-import');
   if (bi) {
     bi.onclick = () => $('#import-in').click();

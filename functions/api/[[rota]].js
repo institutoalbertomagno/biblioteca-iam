@@ -10,7 +10,7 @@
 //   ANTHROPIC_API_KEY  (opcional) chave da API do Claude, para ler capas por fotografia
 //   MODELO             (opcional) modelo do Claude; por omissão claude-sonnet-5-5
 
-const CAMPOS = ['titulo', 'subtitulo', 'autores', 'editora', 'ano', 'edicao', 'isbn', 'idioma', 'paginas',
+const CAMPOS = ['titulo', 'subtitulo', 'autores', 'traducao', 'editora', 'ano', 'edicao', 'isbn', 'idioma', 'paginas',
   'classe', 'cdu', 'cota', 'localizacao', 'exemplares', 'assuntos', 'sinopse', 'notas', 'capa',
   'emprestimos', 'criadoPor', 'criadoEm', 'atualizadoEm'];
 const CDU = {
@@ -162,11 +162,25 @@ function porbaseParaDados(c) {
   d.subtitulo = um('200', 'e');
   const nomes = [];
   for (const tag of ['700', '701', '710', '711']) for (const x of c[tag] || []) {
+    if ((x['4'] || []).includes('730')) continue; // tradutor: vai para o campo Tradução
     const apelido = x.a?.[0] || '', nome = x.b?.[0] || '';
     const n = (nome ? nome + ' ' : '') + apelido;
     if (n.trim()) nomes.push(n.replace(/,\s*$/, '').trim());
   }
   d.autores = nomes;
+  // Tradução: responsabilidade secundária (702/712) com o código de função 730 (tradutor);
+  // se não houver, a menção de responsabilidade do título (200 $f/$g) que fale em tradução
+  const trad = [];
+  for (const tag of ['700', '701', '702', '710', '711', '712']) for (const x of c[tag] || []) {
+    if (!(x['4'] || []).includes('730')) continue;
+    const n = ((x.b?.[0] ? x.b[0] + ' ' : '') + (x.a?.[0] || '')).replace(/,\s*$/, '').trim();
+    if (n && !trad.includes(n)) trad.push(n);
+  }
+  if (!trad.length) {
+    const mencao = (c['200'] || []).flatMap(x => [...(x.g || []), ...(x.f || [])]).find(t => /\btrad(\.|u[cç][aã]o|uzid[oa]|utor)/i.test(t));
+    if (mencao) trad.push(mencao.replace(/^(trad\.|tradu[cç][aã]o( de)?|traduzid[oa]( d[oa] [^\s]+)? por)\s*/i, '').trim());
+  }
+  d.traducao = trad.join('; ');
   d.editora = um('210', 'c') || um('214', 'c');
   d.ano = parseInt((um('210', 'd') || um('214', 'd')).match(/\d{4}/)?.[0] || '', 10) || null;
   const ext = um('215', 'a');
@@ -267,8 +281,8 @@ function promptCatalogar(nImgs, pista) {
     'Classifica pela CDU (Classificação Decimal Universal). "classe" é a classe principal, um destes dígitos: 0 Generalidades, 1 Filosofia e Psicologia, 2 Religião, 3 Ciências Sociais, 5 Ciências Exatas e Naturais, 6 Ciências Aplicadas, 7 Artes e Desporto, 8 Língua e Literatura, 9 História, Geografia e Biografia.',
     '"cdu" é a notação mais específica que consigas dar com segurança (por exemplo "821.134.3-31" para um romance português, "37" para educação, "1" para filosofia); se não tiveres certeza, repete só a classe.',
     'Responde apenas com um objeto JSON nesta forma:',
-    '{"livro": true, "titulo": "", "subtitulo": "", "autores": ["Nome Apelido"], "editora": "", "ano": 2020, "edicao": "", "isbn": "", "idioma": "Português", "paginas": null, "classe": "8", "cdu": "821.134.3-31", "assuntos": ["romance"], "sinopse": "Duas ou três frases.", "incertos": ["ano"]}',
-    'Usa "" ou null quando não souberes. "assuntos" tem 2 a 6 termos curtos em minúsculas. Em "incertos" lista os campos de que não tens certeza.',
+    '{"livro": true, "titulo": "", "subtitulo": "", "autores": ["Nome Apelido"], "traducao": "", "editora": "", "ano": 2020, "edicao": "", "isbn": "", "idioma": "Português", "paginas": null, "classe": "8", "cdu": "821.134.3-31", "assuntos": ["romance"], "sinopse": "Duas ou três frases.", "incertos": ["ano"]}',
+    'Usa "" ou null quando não souberes. "assuntos" tem 2 a 6 termos curtos em minúsculas. "traducao" é o nome de quem traduziu, só se aparecer nas imagens ou nos dados do catálogo. Em "incertos" lista os campos de que não tens certeza.',
     nImgs ? 'Se as imagens não mostrarem um livro, responde {"livro": false}.' : ''
   );
   return linhas.filter(Boolean).join('\n');

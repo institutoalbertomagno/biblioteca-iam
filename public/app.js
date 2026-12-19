@@ -125,7 +125,7 @@ const cmpPt = (x, y) => String(x).localeCompare(String(y), 'pt', { numeric: true
 
 /* ---------- filtering & rendering ---------- */
 function haystack(b) {
-  return norm([b.titulo, b.subtitulo, (b.autores || []).join(' '), b.editora, b.isbn, b.cota, b.cdu, (b.assuntos || []).join(' '), b.localizacao, b.ano].join(' '));
+  return norm([b.titulo, b.subtitulo, (b.autores || []).join(' '), b.traducao, b.editora, b.isbn, b.cota, b.cdu, (b.assuntos || []).join(' '), b.localizacao, b.ano].join(' '));
 }
 function filtered() {
   const terms = norm(S.q).split(/\s+/).filter(Boolean);
@@ -206,6 +206,7 @@ const SHEET_COLS = [
   { k: 'titulo', l: 'Título', w: 240, cls: 't', v: b => b.titulo || '' },
   { k: 'subtitulo', l: 'Subtítulo', w: 180, v: b => b.subtitulo || '' },
   { k: 'autores', l: 'Autor(es)', w: 190, v: b => (b.autores || []).join('; '), s: b => surname((b.autores || [])[0]) },
+  { k: 'traducao', l: 'Tradução', w: 160, v: b => b.traducao || '' },
   { k: 'editora', l: 'Editora', w: 140, v: b => b.editora || '' },
   { k: 'ano', l: 'Ano', w: 64, cls: 'n', v: b => b.ano || '', num: true },
   { k: 'edicao', l: 'Edição', w: 80, v: b => b.edicao || '' },
@@ -284,6 +285,7 @@ const FIELDS = [
   ['titulo', 'Título', 'text', 'full'],
   ['subtitulo', 'Subtítulo', 'text', 'full'],
   ['autores', 'Autor(es)', 'text', 'full', 'Vários autores separados por ;'],
+  ['traducao', 'Tradução', 'text', 'full', 'Nome de quem traduziu; vários separados por ;'],
   ['editora', 'Editora', 'text'],
   ['ano', 'Ano', 'number'],
   ['edicao', 'Edição', 'text'],
@@ -334,7 +336,7 @@ function readForm(form) {
   return {
     titulo: v('titulo'), subtitulo: v('subtitulo'),
     autores: v('autores').split(';').map(s => s.trim()).filter(Boolean),
-    editora: v('editora'), ano: num('ano'), edicao: v('edicao'),
+    traducao: v('traducao'), editora: v('editora'), ano: num('ano'), edicao: v('edicao'),
     isbn: isbnClean(v('isbn')), idioma: v('idioma'), paginas: num('paginas'),
     classe: v('classe'), cdu: v('cdu'), cota: v('cota'), localizacao: v('localizacao'),
     exemplares: Math.max(1, num('exemplares') || 1),
@@ -435,7 +437,7 @@ async function lookupIsbn(isbn) {
   const d = r.dados || {};
   return {
     dados: {
-      titulo: d.titulo || '', subtitulo: d.subtitulo || '', autores: d.autores || [], editora: d.editora || '',
+      titulo: d.titulo || '', subtitulo: d.subtitulo || '', autores: d.autores || [], traducao: d.traducao || '', editora: d.editora || '',
       ano: d.ano || '', paginas: d.paginas || '', edicao: d.edicao || '', idioma: d.idioma || '', isbn,
       classe: CDU[d.classe] ? d.classe : '', cdu: d.cdu || '', assuntos: d.assuntos || [], sinopse: d.sinopse || ''
     },
@@ -448,6 +450,7 @@ function fromAi(r) {
   return {
     titulo: r.titulo || '', subtitulo: r.subtitulo || '',
     autores: Array.isArray(r.autores) ? r.autores.map(String).filter(Boolean) : (r.autores ? [String(r.autores)] : []),
+    traducao: r.traducao ? String(r.traducao) : '',
     editora: r.editora || '', ano: Number(r.ano) || '', edicao: r.edicao || '',
     isbn: isbnClean(r.isbn), idioma: r.idioma || '', paginas: Number(r.paginas) || '',
     classe: CDU[String(r.classe ?? '').trim()] ? String(r.classe).trim() : '', cdu: r.cdu ? String(r.cdu) : '',
@@ -665,7 +668,7 @@ async function readDraft(d) {
         const data = fromAi(r || {});
         if (found) { // os dados do catálogo mandam no que é factual; o Claude completa
           // (a CDU da PORBASE foi atribuída por bibliotecários: prevalece sobre a sugestão do Claude)
-          for (const k of ['titulo', 'subtitulo', 'editora', 'ano', 'paginas', 'edicao', 'classe', 'cdu']) if (found.dados[k]) delete data[k];
+          for (const k of ['titulo', 'subtitulo', 'traducao', 'editora', 'ano', 'paginas', 'edicao', 'classe', 'cdu']) if (found.dados[k]) delete data[k];
           if (found.dados.autores?.length) delete data.autores;
           if (found.dados.assuntos?.length) delete data.assuntos;
         }
@@ -868,6 +871,7 @@ function renderBook() {
         <dl class="card">
           ${row('Cota', b.cota, true)}
           ${row('Localização', b.localizacao)}
+          ${row('Tradução', b.traducao)}
           ${row('Editora', b.editora)}
           ${row('Ano', b.ano)}
           ${row('Edição', b.edicao)}
@@ -967,17 +971,17 @@ function renderEdit(b) {
 function exportXlsx() {
   if (!window.XLSX) { toast('O módulo do Excel ainda não carregou. Tente daqui a um segundo.'); return; }
   const list = filtered().slice().sort((a, b) => cmpPt(a.cota || '~', b.cota || '~') || cmpPt(a.titulo || '', b.titulo || ''));
-  const head = ['Cota', 'Título', 'Subtítulo', 'Autor(es)', 'Editora', 'Ano', 'Edição', 'ISBN', 'Idioma', 'Páginas', 'Classe CDU', 'Notação CDU', 'Assuntos', 'Localização', 'Exemplares', 'Emprestados', 'Disponíveis', 'Emprestado a', 'Devolução prevista', 'Registado em', 'Registado por', 'Notas'];
+  const head = ['Cota', 'Título', 'Subtítulo', 'Autor(es)', 'Tradução', 'Editora', 'Ano', 'Edição', 'ISBN', 'Idioma', 'Páginas', 'Classe CDU', 'Notação CDU', 'Assuntos', 'Localização', 'Exemplares', 'Emprestados', 'Disponíveis', 'Emprestado a', 'Devolução prevista', 'Registado em', 'Registado por', 'Notas'];
   const rows = list.map(b => {
     const a = avail(b);
-    return [b.cota || '', b.titulo || '', b.subtitulo || '', (b.autores || []).join('; '), b.editora || '', b.ano ? String(b.ano) : '', b.edicao || '',
+    return [b.cota || '', b.titulo || '', b.subtitulo || '', (b.autores || []).join('; '), b.traducao || '', b.editora || '', b.ano ? String(b.ano) : '', b.edicao || '',
       b.isbn || '', b.idioma || '', b.paginas || '', b.classe ? `${b.classe} ${CDU[b.classe] || ''}` : '', b.cdu || '', (b.assuntos || []).join(', '),
       b.localizacao || '', a.ex, a.out, a.free, a.loans.map(l => l.pessoa).join('; '), fmtDate(nextReturn(b)), fmtDate(b.criadoEm), b.criadoPor || '', b.notas || ''];
   });
   const ws = XLSX.utils.aoa_to_sheet([head, ...rows]);
-  ws['!cols'] = [12, 40, 28, 28, 22, 6, 12, 16, 12, 8, 28, 16, 32, 20, 10, 11, 11, 24, 16, 13, 18, 30].map(w => ({ wch: w }));
-  ws['!autofilter'] = { ref: `A1:V${rows.length + 1}` };
-  for (let r = 1; r <= rows.length; r++) for (const c of ['A', 'F', 'H', 'L']) { const cell = ws[c + (r + 1)]; if (cell) cell.t = 's'; }
+  ws['!cols'] = [12, 40, 28, 28, 24, 22, 6, 12, 16, 12, 8, 28, 16, 32, 20, 10, 11, 11, 24, 16, 13, 18, 30].map(w => ({ wch: w }));
+  ws['!autofilter'] = { ref: `A1:W${rows.length + 1}` };
+  for (let r = 1; r <= rows.length; r++) for (const c of ['A', 'G', 'I', 'M']) { const cell = ws[c + (r + 1)]; if (cell) cell.t = 's'; }
   const wb = XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(wb, ws, 'Catálogo');
   XLSX.writeFile(wb, `Biblioteca IAM ${today()}.xlsx`);
